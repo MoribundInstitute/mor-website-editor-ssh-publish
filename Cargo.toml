@@ -1,0 +1,13 @@
+[package]
+name = "mor-publish"
+version = "0.1.0"
+edition = "2021"
+description = "SSH/rsync publisher plugin for MorWebsite Editor — one command from project folder to Hostinger (or any SSH host)"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+mor_website_core = { path = "../mor_website_editor/mor_website_core" }
