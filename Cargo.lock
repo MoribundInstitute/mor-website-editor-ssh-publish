@@ -592,7 +592,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mor-publish"
+name = "mor-website-theme-editor-ssh-publish"
 version = "0.1.0"
 dependencies = [
  "anyhow",
