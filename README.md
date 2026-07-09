@@ -1,8 +1,8 @@
-# mor-website-theme-editor-ssh-publish
+# mor-website-editor-ssh-publish
 
 SSH publisher plugin for
 [**MorWebsite Editor**](https://github.com/MoribundInstitute), the Rust/Dioxus
-visual theme editor for hand-rolled websites. One command (`mor-publish`)
+visual editor for hand-rolled websites. One command (`mor-publish`)
 from your opened website project folder to your host over SSH — built for
 [Hostinger](https://www.hostinger.com) defaults (port 65002,
 `domains/<site>/public_html`), works with any SSH host.
@@ -21,7 +21,7 @@ Check this repo out **as a sibling of the editor** (it uses
 
 ```
 <workspace>/mor_website_editor/                    ← the app
-<workspace>/mor-website-theme-editor-ssh-publish/  ← this repo
+<workspace>/mor-website-editor-ssh-publish/  ← this repo
 ```
 
 ```sh
@@ -45,10 +45,10 @@ remote_dir = "domains/example.com/public_html"
 
 ```sh
 mor-publish --dry-run    # see what would upload
-mor-publish              # export theme + rsync the project up
+mor-publish              # export mor-theme.css + rsync the project up
 ```
 
-Flags: `--project DIR` (run from anywhere), `--no-export` (skip theme
+Flags: `--project DIR` (run from anywhere), `--no-export` (skip the CSS
 recompile), `--dry-run`. Set `delete = true` in the config to remove remote
 files you've deleted locally — off by default on purpose.
 
@@ -64,4 +64,4 @@ patterns via `exclude = [...]`.
 ## Ecosystem
 
 - [MorWebsite Editor](https://github.com/MoribundInstitute) — the app this plugs into
-- [mor-website-theme-editor-mcp](https://github.com/MoribundInstitute/mor-website-theme-editor-mcp) — sibling plugin: MCP engine for AI access to the editor
+- [mor-website-editor-mcp](https://github.com/MoribundInstitute/mor-website-editor-mcp) — sibling plugin: MCP engine for AI access to the editor

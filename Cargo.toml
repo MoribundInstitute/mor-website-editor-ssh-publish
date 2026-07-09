@@ -1,11 +1,11 @@
 [package]
-name = "mor-website-theme-editor-ssh-publish"
+name = "mor-website-editor-ssh-publish"
 version = "0.1.0"
 edition = "2021"
 description = "SSH publisher plugin for MorWebsite Editor — one command from an opened website project to Hostinger (or any SSH host), exporting mor-theme.css through the editor's own compiler first"
 license = "MIT"
 homepage = "https://github.com/MoribundInstitute"
-repository = "https://github.com/MoribundInstitute/mor-website-theme-editor-ssh-publish"
+repository = "https://github.com/MoribundInstitute/mor-website-editor-ssh-publish"
 
 [[bin]]
 name = "mor-publish"
@@ -18,5 +18,5 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 # The editor's compiler crate — checked out as a sibling of this repo:
 #   <workspace>/mor_website_editor/                   (the app)
-#   <workspace>/mor-website-theme-editor-ssh-publish/ (this plugin)
+#   <workspace>/mor-website-editor-ssh-publish/ (this plugin)
 mor_website_core = { path = "../mor_website_editor/mor_website_core" }

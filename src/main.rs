@@ -31,7 +31,7 @@ struct Cli {
     #[arg(long)]
     dry_run: bool,
 
-    /// Skip the theme re-export and upload the folder as-is
+    /// Skip the mor-theme.css re-export and upload the folder as-is
     #[arg(long)]
     no_export: bool,
 }
@@ -150,7 +150,7 @@ fn main() -> Result<()> {
 
     let cfg = load_config(&project)?;
 
-    // Compile the theme exactly like the editor's Export step, so what ships
+    // Compile mor-theme.css exactly like the editor's Export step, so what ships
     // is always the current config — not a stale mor-theme.css.
     if !cli.no_export {
         let scanned = mor_website_core::website::scan_project(&project)?;
@@ -162,7 +162,7 @@ fn main() -> Result<()> {
         } else {
             // No project-local config: keep whatever mor-theme.css is already
             // there rather than overwriting it with defaults.
-            println!("note: no theme_config.toml in project — skipping theme re-export");
+            println!("note: no theme_config.toml in project — skipping mor-theme.css re-export");
             mor_website_core::config::ThemeConfig::default()
         };
         if config_path.exists() {
