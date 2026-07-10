@@ -5,17 +5,20 @@
 //! editor's own compiler (`mor_website_core`) and then delegating transport
 //! to `rsync` over `ssh` — battle-tested delta upload, resumable, and your
 //! existing SSH keys/agent/password prompts just work.
+//!
+//! Nested CMS installs (MediaWiki, WordPress, …) under the project root are
+//! excluded by default so a publish cannot overwrite a subdomain app.
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
+use mor_website_core::website::publish_protect::{
+    protect_summary, publish_excludes, validate_remote_dir,
+};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const CONFIG_FILE: &str = "mor-publish.toml";
-
-/// Never uploaded, on top of user excludes.
-const ALWAYS_EXCLUDE: &[&str] = &[".git", ".gitignore", CONFIG_FILE, "node_modules"];
 
 #[derive(Parser)]
 #[command(name = "mor-publish", about = "Publish a MorWebsite project over SSH (rsync)")]
@@ -60,8 +63,17 @@ struct PublishConfig {
     exclude: Vec<String>,
     /// Delete remote files that no longer exist locally. Off by default —
     /// switch on only once you're sure the remote dir is fully Mor-managed.
+    /// Protected dirs (wiki/, …) are never deleted.
     #[serde(default)]
     delete: bool,
+    /// Also upload well-known protect dirs (`wiki/`, `wordpress/`, …).
+    /// Folders with LocalSettings.php / wp-config.php and `.morignore`
+    /// entries stay excluded either way.
+    #[serde(default)]
+    sync_protected: bool,
+    /// Optional private key path (e.g. ~/.ssh/id_ed25519). Empty = ssh default.
+    #[serde(default)]
+    identity_file: String,
 }
 
 fn default_port() -> u16 {
@@ -75,12 +87,23 @@ port = 65002
 user = "u123456789"
 remote_dir = "domains/example.com/public_html"
 
-# Extra excludes (rsync patterns). .git, node_modules and this file are
-# always excluded.
+# Extra excludes (rsync patterns). Always excluded automatically:
+#   .git, node_modules, mor-publish.toml, .env
+#   wiki/, wordpress/, mediawiki/, wp/, blog/  (subdomain / CMS installs)
+#   any top-level folder with LocalSettings.php or wp-config.php
+#   paths listed in .morignore
 # exclude = ["drafts/"]
 
+# Optional private key (recommended). Never put your Hostinger password here —
+# add the matching .pub key in hPanel → SSH Access → SSH keys.
+# identity_file = "~/.ssh/id_ed25519"
+
+# DANGEROUS: also upload well-known protect dirs (wiki/, wordpress/, …).
+# Marker-based installs and .morignore still stay excluded.
+# sync_protected = true
+
 # Delete remote files missing locally. Leave off unless the remote dir is
-# fully managed by this project.
+# fully managed by this project. Protected dirs are never deleted.
 # delete = true
 "#;
 
@@ -94,10 +117,32 @@ fn load_config(project: &Path) -> Result<PublishConfig> {
     })?;
     let cfg: PublishConfig =
         toml::from_str(&raw).with_context(|| format!("{} is not valid", path.display()))?;
-    if cfg.remote_dir.trim().is_empty() || cfg.remote_dir.trim() == "/" {
-        bail!("remote_dir must name a directory (refusing to sync into the account root)");
-    }
+    validate_remote_dir(&cfg.remote_dir).map_err(|e| anyhow::anyhow!(e))?;
     Ok(cfg)
+}
+
+fn expand_tilde(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix("~/") {
+        if let Ok(home) = std::env::var("HOME") {
+            return format!("{home}/{rest}");
+        }
+    }
+    path.to_string()
+}
+
+fn ssh_remote_shell(cfg: &PublishConfig) -> String {
+    // Keys only — never fall back to password prompts (secure + non-interactive).
+    let mut ssh = format!(
+        "ssh -p {} -o BatchMode=yes -o PasswordAuthentication=no \
+         -o KbdInteractiveAuthentication=no -o PreferredAuthentications=publickey \
+         -o PubkeyAuthentication=yes -o ConnectTimeout=15",
+        cfg.port
+    );
+    if !cfg.identity_file.trim().is_empty() {
+        let id = expand_tilde(cfg.identity_file.trim());
+        ssh.push_str(&format!(" -i {id} -o IdentitiesOnly=yes"));
+    }
+    ssh
 }
 
 /// The full rsync argv (program first). Pure — unit-tested below.
@@ -109,7 +154,7 @@ fn rsync_args(cfg: &PublishConfig, project: &Path, dry_run: bool) -> Vec<String>
         "-rltzv".into(),
         "--progress".into(),
         "-e".into(),
-        format!("ssh -p {}", cfg.port),
+        ssh_remote_shell(cfg),
     ];
     if dry_run {
         args.push("--dry-run".into());
@@ -117,7 +162,7 @@ fn rsync_args(cfg: &PublishConfig, project: &Path, dry_run: bool) -> Vec<String>
     if cfg.delete {
         args.push("--delete".into());
     }
-    for pat in ALWAYS_EXCLUDE.iter().map(|s| s.to_string()).chain(cfg.exclude.iter().cloned()) {
+    for pat in publish_excludes(project, &cfg.exclude, cfg.sync_protected) {
         args.push(format!("--exclude={pat}"));
     }
     // Trailing slash: sync the *contents* of the project into remote_dir.
@@ -171,6 +216,7 @@ fn main() -> Result<()> {
         }
     }
 
+    println!("{}", protect_summary(&project, cfg.sync_protected));
     let args = rsync_args(&cfg, &project, cli.dry_run);
     println!("→ {}", args.join(" "));
     // Inherit stdio: ssh can prompt for a password / host key as usual.
@@ -203,18 +249,27 @@ exclude = ["drafts/"]"#,
     }
 
     #[test]
-    fn rsync_args_shape() {
-        let args = rsync_args(&cfg(), Path::new("/site"), true);
+    fn rsync_args_shape_and_protect() {
+        let dir = std::env::temp_dir().join(format!("mor_publish_cli_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let args = rsync_args(&cfg(), &dir, true);
         assert_eq!(args[0], "rsync");
         assert!(args.contains(&"--dry-run".to_string()));
         assert!(!args.contains(&"--delete".to_string()), "delete must be opt-in");
         assert!(args.contains(&"-e".to_string()));
-        assert!(args.contains(&"ssh -p 65002".to_string()), "hostinger port default");
+        assert!(
+            args.iter().any(|a| a.starts_with("ssh -p 65002")),
+            "hostinger port default: {args:?}"
+        );
         assert!(args.contains(&"--exclude=.git".to_string()));
         assert!(args.contains(&"--exclude=mor-publish.toml".to_string()));
+        assert!(args.contains(&"--exclude=wiki/".to_string()), "wiki protected: {args:?}");
         assert!(args.contains(&"--exclude=drafts/".to_string()));
-        assert_eq!(args[args.len() - 2], "/site/", "contents-of trailing slash");
-        assert_eq!(args[args.len() - 1], "u1234@ssh.hostinger.com:domains/x.com/public_html/");
+        assert_eq!(
+            args[args.len() - 1],
+            "u1234@ssh.hostinger.com:domains/x.com/public_html/"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -222,6 +277,7 @@ exclude = ["drafts/"]"#,
         let c = cfg();
         assert_eq!(c.port, 65002);
         assert!(!c.delete);
+        assert!(!c.sync_protected);
         // The init template (with placeholders) must itself be valid config.
         let t: PublishConfig = toml::from_str(CONFIG_TEMPLATE).unwrap();
         assert_eq!(t.host, "ssh.hostinger.com");

@@ -31,15 +31,25 @@ mor-publish init              # writes mor-publish.toml
 $EDITOR mor-publish.toml      # fill in host/user/remote_dir
 ```
 
-Hostinger values live in **hPanel → Advanced → SSH Access**. Add your key
-there (or you'll get a password prompt each publish):
+Hostinger values live in **hPanel → Advanced → SSH Access**:
+
+| hPanel field | `mor-publish.toml` |
+|--------------|--------------------|
+| **IP** | `host` (IP is fine; hostname also works) |
+| **Port** | `port` (often `65002`, not 22) |
+| **Username** | `user` |
+| **Password** | **Do not store** — use **SSH keys → Add SSH key** |
 
 ```toml
-host = "ssh.hostinger.com"
+host = "123.45.67.89"          # hPanel IP
 port = 65002
 user = "u123456789"
 remote_dir = "domains/example.com/public_html"
+identity_file = "~/.ssh/id_ed25519"   # optional but recommended
 ```
+
+Copy your public key (`~/.ssh/id_ed25519.pub`) into hPanel **SSH keys → Add SSH key**
+so publish works without typing a password.
 
 ## Publish
 
@@ -52,8 +62,23 @@ Flags: `--project DIR` (run from anywhere), `--no-export` (skip the CSS
 recompile), `--dry-run`. Set `delete = true` in the config to remove remote
 files you've deleted locally — off by default on purpose.
 
-`.git`, `node_modules`, and `mor-publish.toml` are never uploaded; add more
-patterns via `exclude = [...]`.
+### Subdomain / CMS protection (MediaWiki, WordPress, …)
+
+By default, publish **will not** upload or delete nested app installs that
+often live under `public_html` as a separate subdomain folder:
+
+| Always skipped | How detected |
+|----------------|--------------|
+| `wiki/`, `mediawiki/`, `wordpress/`, `wp/`, `blog/` | Built-in name list |
+| Any top-level folder with `LocalSettings.php` or `wp-config.php` | Marker scan |
+| Paths in `.morignore` | Same rules as the editor project scan |
+| `.git`, `node_modules`, `mor-publish.toml`, `.env` | Tooling / secrets |
+
+Rsync excludes also protect those trees when `delete = true` (they are not
+removed on the remote). To intentionally sync a protect-name folder, set
+`sync_protected = true` — marker installs and `.morignore` still stay out.
+
+Add more patterns via `exclude = ["drafts/", "staging/"]`.
 
 ## Requirements
 
